@@ -8,12 +8,35 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import streamlit as st
+from scipy import ndimage
 from sklearn.preprocessing import normalize
 
 from disk_model import *
 
 HERE = Path(__file__).parent
 st.set_page_config(page_title='ALMA Disk Analyzer', layout='wide')
+
+
+def crop_to_disk(img, fill=0.92, size=600):
+    """Center the disk, make it span `fill` of the frame, resize to the training size."""
+    img = np.nan_to_num(img)
+    smooth = ndimage.gaussian_filter(img, 3)
+    med = np.median(smooth)
+    noise = 1.4826 * np.median(np.abs(smooth - med))
+    mask = smooth > med + max(5 * noise, 0.03 * (smooth.max() - med))
+    labels, n = ndimage.label(mask)
+    if n == 0:
+        return img
+    biggest = 1 + np.argmax(np.bincount(labels.ravel())[1:])
+    ys, xs = np.nonzero(labels == biggest)
+    side = int(np.ceil(max(np.ptp(ys), np.ptp(xs)) / fill)) + 1
+    y0 = (ys.min() + ys.max() - side) // 2 + 1
+    x0 = (xs.min() + xs.max() - side) // 2 + 1
+    pad = np.pad(img, side, constant_values=med)  # in case the box leaves the image
+    cut = pad[y0 + side:y0 + 2 * side, x0 + side:x0 + 2 * side].astype(np.float32)
+    t = torch.from_numpy(cut)[None, None]
+    return F.interpolate(t, size=(size, size), mode='bilinear', align_corners=False,
+                         antialias=True)[0, 0].numpy()
 
 
 @st.cache_resource
@@ -28,6 +51,7 @@ def load_models():
 
 st.title('ALMA Disk Analyzer')
 upload = st.file_uploader('Upload a FITS file', type=['fits', 'fit', 'fts'])
+autocrop = st.checkbox('Auto-crop to the disk (turn off for your original training files)', value=True)
 if upload is None:
     st.stop()
 
@@ -37,6 +61,8 @@ try:
         path = Path(tmp) / 'upload.fits'
         path.write_bytes(upload.getvalue())
         raw = load_fits_image(path)
+        if autocrop:
+            raw = crop_to_disk(raw)
         with fits.open(path, memmap=False) as hdul:
             header = [{'Keyword': k, 'Value': str(v)} for k, v in hdul[0].header.items()]
     img = preprocess_image(raw, target_size=state['img_size'])

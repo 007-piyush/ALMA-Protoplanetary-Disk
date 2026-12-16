@@ -23,7 +23,7 @@ def crop_to_disk(img, fill=0.92, size=600):
     smooth = ndimage.gaussian_filter(img, 3)
     med = np.median(smooth)
     noise = 1.4826 * np.median(np.abs(smooth - med))
-    mask = smooth > med + max(5 * noise, 0.03 * (smooth.max() - med))
+    mask = smooth > med + max(3 * noise, 0.005 * (smooth.max() - med))
     labels, n = ndimage.label(mask)
     if n == 0:
         return img
@@ -52,6 +52,8 @@ def load_models():
 st.title('ALMA Disk Analyzer')
 upload = st.file_uploader('Upload a FITS file', type=['fits', 'fit', 'fts'])
 autocrop = st.checkbox('Auto-crop to the disk (turn off for your original training files)', value=True)
+fill = st.slider('Disk size in the frame (lower = zoom out)', 0.30, 0.95, 0.75, 0.05,
+                 disabled=not autocrop)
 if upload is None:
     st.stop()
 
@@ -62,7 +64,7 @@ try:
         path.write_bytes(upload.getvalue())
         raw = load_fits_image(path)
         if autocrop:
-            raw = crop_to_disk(raw)
+            raw = crop_to_disk(raw, fill=fill)
         with fits.open(path, memmap=False) as hdul:
             header = [{'Keyword': k, 'Value': str(v)} for k, v in hdul[0].header.items()]
     img = preprocess_image(raw, target_size=state['img_size'])

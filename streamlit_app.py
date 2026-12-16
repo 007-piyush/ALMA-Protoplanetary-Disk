@@ -29,11 +29,14 @@ def crop_to_disk(img, fill=0.92, size=600):
         return img
     biggest = 1 + np.argmax(np.bincount(labels.ravel())[1:])
     ys, xs = np.nonzero(labels == biggest)
-    side = int(np.ceil(max(np.ptp(ys), np.ptp(xs)) / fill)) + 1
-    y0 = (ys.min() + ys.max() - side) // 2 + 1
-    x0 = (xs.min() + xs.max() - side) // 2 + 1
-    pad = np.pad(img, side, constant_values=med)  # in case the box leaves the image
-    cut = pad[y0 + side:y0 + 2 * side, x0 + side:x0 + 2 * side].astype(np.float32)
+    extent = max(np.ptp(ys), np.ptp(xs))
+    if extent >= 0.85 * min(img.shape):  # emission already fills the frame
+        return img
+    # never larger than the image itself, so no artificial border is added
+    side = min(int(np.ceil(extent / fill)) + 1, min(img.shape))
+    y0 = int(np.clip((ys.min() + ys.max() - side) // 2 + 1, 0, img.shape[0] - side))
+    x0 = int(np.clip((xs.min() + xs.max() - side) // 2 + 1, 0, img.shape[1] - side))
+    cut = img[y0:y0 + side, x0:x0 + side].astype(np.float32)
     t = torch.from_numpy(cut)[None, None]
     return F.interpolate(t, size=(size, size), mode='bilinear', align_corners=False,
                          antialias=True)[0, 0].numpy()
@@ -63,6 +66,9 @@ try:
         path = Path(tmp) / 'upload.fits'
         path.write_bytes(upload.getvalue())
         raw = load_fits_image(path)
+        st.caption(f'{upload.name}: {raw.shape[1]} x {raw.shape[0]} pixels, '
+                   f'values {np.nanmin(raw):.3g} to {np.nanmax(raw):.3g}')
+        original = raw
         if autocrop:
             raw = crop_to_disk(raw, fill=fill)
         with fits.open(path, memmap=False) as hdul:
@@ -84,6 +90,13 @@ with left:
     fig.colorbar(ax.imshow(raw, origin='lower', cmap=cmap, vmin=lo, vmax=hi), ax=ax)
     st.pyplot(fig)
     plt.close(fig)
+    with st.expander('Full image before cropping'):
+        full = np.nan_to_num(original)
+        fig, ax = plt.subplots()
+        fig.colorbar(ax.imshow(full, origin='lower', cmap=cmap,
+                               vmin=full.min(), vmax=np.percentile(full, 99.5)), ax=ax)
+        st.pyplot(fig)
+        plt.close(fig)
 
 with right:
     c = int(labels[0])

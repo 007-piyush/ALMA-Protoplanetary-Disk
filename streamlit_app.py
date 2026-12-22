@@ -141,8 +141,8 @@ left, right = st.columns(2)
 with left:
     c1, c2, c3 = st.columns(3)
     cmap = c1.selectbox('Color map', ['inferno', 'viridis', 'gray'])
-    stretch = c2.selectbox('Stretch', ['asinh', 'linear', 'sqrt', 'log'])
-    mode = c3.selectbox('Range', ['99.5%', 'Min to max', 'ZScale'])
+    stretch = c2.selectbox('Stretch', ['linear','asinh',  'sqrt', 'log'])
+    mode = c3.selectbox('Range', ['Min to max','99.5%',  'ZScale'])
     lo, hi = limits(raw, mode)
     target = cards.get('OBJECT') or upload.name
     labelled_plot(raw, span, cards, f'{target}: disk image', cmap, lo, hi, stretch)

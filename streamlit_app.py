@@ -9,6 +9,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import streamlit as st
 from scipy import ndimage
+from matplotlib.colors import FuncNorm
 from matplotlib.patches import Ellipse
 from sklearn.preprocessing import normalize
 
@@ -43,7 +44,26 @@ def crop_to_disk(img, fill=0.92, size=600):
                          antialias=True)[0, 0].numpy(), side
 
 
-def labelled_plot(data, span, header, title, cmap, lo, hi):
+STRETCHES = {  # name: (forward, inverse), both on values scaled 0 to 1
+    'linear': (lambda t: t, lambda y: y),
+    'sqrt': (np.sqrt, np.square),
+    'log': (lambda t: np.log10(1 + 1000 * t) / np.log10(1001),
+            lambda y: (10 ** (y * np.log10(1001)) - 1) / 1000),
+    'asinh': (lambda t: np.arcsinh(10 * t) / np.arcsinh(10),
+              lambda y: np.sinh(y * np.arcsinh(10)) / 10),
+}
+
+
+def limits(data, mode):
+    data = np.nan_to_num(data)
+    if mode == 'ZScale':
+        return ZScaleInterval().get_limits(data)
+    if mode == 'Min to max':
+        return float(data.min()), float(data.max())
+    return tuple(np.percentile(data, [0.5, 99.5]))
+
+
+def labelled_plot(data, span, header, title, cmap, lo, hi, stretch='linear'):
     """span = how many original pixels the width of `data` covers."""
     h, w = data.shape
     deg = abs(float(header.get('CDELT2', 0) or 0))
@@ -53,7 +73,11 @@ def labelled_plot(data, span, header, title, cmap, lo, hi):
     if deg:
         step = deg * 3600 * span / w  # arcsec per displayed pixel
         extent = [-w * step / 2, w * step / 2, -h * step / 2, h * step / 2]
-    im = ax.imshow(data, origin='lower', cmap=cmap, vmin=lo, vmax=hi, extent=extent)
+    fwd, inv = STRETCHES[stretch]
+    width = (hi - lo) or 1.0
+    norm = FuncNorm((lambda x: fwd(np.clip((x - lo) / width, 0, 1)),
+                     lambda y: lo + inv(y) * width), vmin=lo, vmax=hi)
+    im = ax.imshow(data, origin='lower', cmap=cmap, norm=norm, extent=extent)
     axis = 'offset from image center (arcsec)' if deg else 'position (pixels)'
     ax.set_xlabel(f'Horizontal {axis}')
     ax.set_ylabel(f'Vertical {axis}')
@@ -115,18 +139,23 @@ except Exception as e:
 
 left, right = st.columns(2)
 with left:
-    cmap = st.selectbox('Color map', ['inferno', 'viridis', 'gray'])
-    lo, hi = ZScaleInterval().get_limits(raw)
+    c1, c2, c3 = st.columns(3)
+    cmap = c1.selectbox('Color map', ['inferno', 'viridis', 'gray'])
+    stretch = c2.selectbox('Stretch', ['asinh', 'linear', 'sqrt', 'log'])
+    mode = c3.selectbox('Range', ['99.5%', 'Min to max', 'ZScale'])
+    lo, hi = limits(raw, mode)
     target = cards.get('OBJECT') or upload.name
-    labelled_plot(raw, span, cards, f'{target}: disk image', cmap, lo, hi)
-    note = 'Brighter colors mean stronger emission. The color range is set by ZScale, so the brightest areas may be saturated.'
+    labelled_plot(raw, span, cards, f'{target}: disk image', cmap, lo, hi, stretch)
+    note = (f'Brighter colors mean stronger emission. Color range: {lo:.3g} to {hi:.3g}, '
+            f'{stretch} stretch. Values outside the range are saturated; asinh, sqrt and log '
+            'make faint features easier to see.')
     if cards.get('BMAJ'):
         note += ' The white ellipse (lower left) is the beam: details smaller than it are not resolved.'
     st.caption(note)
     with st.expander('Full image before cropping'):
         full = np.nan_to_num(original)
-        labelled_plot(full, full.shape[1], cards, f'{target}: full image', cmap,
-                      full.min(), np.percentile(full, 99.5))
+        flo, fhi = limits(full, mode)
+        labelled_plot(full, full.shape[1], cards, f'{target}: full image', cmap, flo, fhi, stretch)
 
 with right:
     c = int(labels[0])

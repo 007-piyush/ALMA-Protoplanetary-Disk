@@ -15,7 +15,7 @@ from sklearn.preprocessing import normalize
 from disk_model import *
 
 HERE = Path(__file__).parent
-st.set_page_config(page_title='ALMA Disk Analyzer', layout='wide')
+st.set_page_config(page_title='ProtoScope', page_icon='🔭', layout='wide')
 
 
 def crop_to_disk(img, fill=0.92, size=600):
@@ -79,7 +79,9 @@ def load_models():
     return state, cae
 
 
-st.title('ALMA Disk Analyzer')
+st.title('🔭 ProtoScope')
+st.markdown('**Explore protoplanetary disks.** Upload a FITS image to view it, measure its '
+            'structure and see which known disk pattern it most resembles.')
 upload = st.file_uploader('Upload a FITS file', type=['fits', 'fit', 'fts'])
 autocrop = st.checkbox('Auto-crop to the disk (turn off for your original training files)', value=True)
 fill = st.slider('Disk size in the frame (lower = zoom out)', 0.30, 0.95, 0.75, 0.05,
@@ -137,3 +139,8 @@ with right:
 
 st.subheader('FITS header')
 st.dataframe(header)
+
+st.divider()
+st.caption('ProtoScope compares your disk with the examples it was trained on. A cluster label '
+           'means "looks most similar to", not a confirmed planet. Your file is processed only '
+           'for this session.')

@@ -107,7 +107,7 @@ st.title('🔭 ProtoScope')
 st.markdown('**Explore protoplanetary disks.** Upload a FITS image to view it, measure its '
             'structure and see which known disk pattern it most resembles.')
 upload = st.file_uploader('Upload a FITS file', type=['fits', 'fit', 'fts'])
-autocrop = st.checkbox('Auto-crop to the disk (turn off for your original training files)', value=True)
+autocrop = st.checkbox('Auto-crop to the disk (Choose according to preffered view as result is unaffected)', value=True)
 fill = st.slider('Disk size in the frame (lower = zoom out)', 0.30, 0.95, 0.75, 0.05,
                  disabled=not autocrop)
 if upload is None:

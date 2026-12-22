@@ -93,6 +93,41 @@ def labelled_plot(data, span, header, title, cmap, lo, hi, stretch='linear'):
     plt.close(fig)
 
 
+def radial_profile(data, span, header, bins=60):
+    """Mean brightness in rings around the image center, with the spread inside each ring."""
+    data = np.nan_to_num(data).astype(float)
+    h, w = data.shape
+    yy, xx = np.indices(data.shape)
+    r = np.hypot(xx + 0.5 - w / 2, yy + 0.5 - h / 2)
+    deg = abs(float(header.get('CDELT2', 0) or 0))
+    scale = deg * 3600 * span / w if deg else 1.0  # arcsec (or pixels) per displayed pixel
+    edges = np.linspace(0, min(h, w) / 2, bins + 1)
+    which = np.digitize(r.ravel(), edges) - 1
+    mean, std = np.full(bins, np.nan), np.full(bins, np.nan)
+    for i in range(bins):
+        ring = data.ravel()[which == i]
+        if ring.size:
+            mean[i], std[i] = ring.mean(), ring.std()
+    centers = (edges[:-1] + edges[1:]) / 2 * scale
+    return centers, mean, std, bool(deg)
+
+
+def profile_plot(data, span, header, title):
+    r, mean, std, arcsec = radial_profile(data, span, header)
+    unit = header.get('BUNIT') or 'unit not stated'
+    fig, ax = plt.subplots(figsize=(7, 3.5))
+    ax.fill_between(r, mean - std, mean + std, alpha=0.25, label='Spread within each ring (±1 std)')
+    ax.plot(r, mean, linewidth=2, label='Mean brightness')
+    ax.set_xlim(0, r[-1])
+    ax.set_xlabel('Distance from image center (arcsec)' if arcsec else 'Distance from image center (pixels)')
+    ax.set_ylabel(f'Brightness ({unit})')
+    ax.set_title(title)
+    ax.legend()
+    ax.grid(alpha=0.3)
+    st.pyplot(fig)
+    plt.close(fig)
+
+
 @st.cache_resource
 def load_models():
     # joblib files can run code when loaded: only use ones you exported yourself
@@ -165,6 +200,12 @@ with right:
     st.subheader('Morphology')
     st.table([{'Measure': k, 'Value': f'{float(v):.4f}'}
               for k, v in compute_morphological_features(img).items()])
+
+st.subheader('Radial brightness profile')
+profile_plot(raw, span, cards, f'{cards.get("OBJECT") or upload.name}: brightness by radius')
+st.caption('Average brightness in rings around the center of the image shown above. Dips mark gaps '
+           'and bumps mark rings. For a tilted disk the rings are ovals, so a wider spread within a '
+           'ring is expected, and a disk that is off-center will look blurred.')
 
 st.subheader('FITS header')
 st.dataframe(header)
